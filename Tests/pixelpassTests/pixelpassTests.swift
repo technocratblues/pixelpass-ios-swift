@@ -64,7 +64,35 @@ class PixelPassTests: XCTestCase {
         XCTAssertNil(pixelPass.generateQRData(emptyInput), "Encoding should return nil for an empty string.")
     }
 
-    func testEncodeAndDecodeCycleWithBrotli() {
+    func testDecodeZlibPayloadWithDefaultCompressionHeader() {
+        // Base45 of 78 9C F3 48 CD C9 C9 07 00 05 8C 01 F5 (zlib, default level) -> "Hello"
+        let payload = "6BF0YUV0QSIP500LVHK5"
+
+        guard let decodedData = pixelPass.decode(data: payload),
+              let decodedString = String(data: decodedData, encoding: .utf8) else {
+            XCTFail("Decoding zlib payload with 78 9C header failed.")
+            return
+        }
+
+        XCTAssertEqual(decodedString, "Hello")
+    }
+
+    func testZlibHeaderDetection() {
+        for header: [UInt8] in [[0x78, 0x01], [0x78, 0x5E], [0x78, 0x9C], [0x78, 0xDA]] {
+            XCTAssertTrue(PixelPass.isZlibHeader(Data(header)), "Expected valid zlib header: \(header)")
+        }
+        // Preset dictionary (FDICT) set, wrong checksum, and non-deflate method are rejected.
+        XCTAssertFalse(PixelPass.isZlibHeader(Data([0x78, 0xBB])))
+        XCTAssertFalse(PixelPass.isZlibHeader(Data([0x78, 0x02])))
+        XCTAssertFalse(PixelPass.isZlibHeader(Data([0x8B, 0x08])))
+        XCTAssertFalse(PixelPass.isZlibHeader(Data([0x78])))
+    }
+
+    func testEncodeAndDecodeCycleWithBrotli() throws {
+        guard #available(iOS 15.0, *) else {
+            throw XCTSkip("Brotli requires iOS 15 or later.")
+        }
+
         let inputString = "Hello, this is a Brotli compression test."
 
         guard let encoded = pixelPass.generateQRData(
@@ -88,7 +116,11 @@ class PixelPassTests: XCTestCase {
         )
     }
 
-    func testDecodeKotlinGeneratedBrotliPayload() {
+    func testDecodeKotlinGeneratedBrotliPayload() throws {
+        guard #available(iOS 15.0, *) else {
+            throw XCTSkip("Brotli requires iOS 15 or later.")
+        }
+
         let kotlinGeneratedPayload = ".PHZBGFVCBEC$ C8C8OEDZ C5EC5ZCXZ3"
 
         guard let decodedData = pixelPass.decode(data: kotlinGeneratedPayload) else {
@@ -116,7 +148,11 @@ class PixelPassTests: XCTestCase {
         )
     }
 
-    func testEncodeAndDecodeCycleWithBrotliLargePayload() {
+    func testEncodeAndDecodeCycleWithBrotliLargePayload() throws {
+        guard #available(iOS 15.0, *) else {
+            throw XCTSkip("Brotli requires iOS 15 or later.")
+        }
+
         let inputString = String(
             repeating: "PixelPass Brotli compression test with a larger payload. ",
             count: 10_000

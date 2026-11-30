@@ -44,11 +44,31 @@ public class PixelPass {
         return String(data: extractedData, encoding: .utf8)
     }
 
+    /// Returns true when `data` starts with a valid, dictionary-free Zlib header
+    /// (RFC 1950): CM = 8 (deflate), CINFO <= 7, FDICT = 0 and
+    /// (CMF * 256 + FLG) divisible by 31. This accepts all compression levels
+    /// (78 01, 78 5E, 78 9C, 78 DA, ...), not only this library's own header.
+    static func isZlibHeader(_ data: Data) -> Bool {
+        guard data.count >= Constants.headerSize else {
+            return false
+        }
+        let cmf = data[data.startIndex]
+        let flg = data[data.startIndex + 1]
+        let compressionMethod = cmf & 0x0F
+        let compressionInfo = cmf >> 4
+        let presetDictionary = (flg & 0x20) != 0
+        let checksumValid = ((UInt16(cmf) << 8) | UInt16(flg)) % 31 == 0
+        return compressionMethod == 8
+            && compressionInfo <= 7
+            && !presetDictionary
+            && checksumValid
+    }
+
     public func decode(data: String) -> Data? {
         do {
             let base45DecodedData = try data.fromBase45()
             let compressionType: CompressionType =
-                base45DecodedData.starts(with: Constants.compressionHeader) ? .zlib : .brotli
+                PixelPass.isZlibHeader(base45DecodedData) ? .zlib : .brotli
             let compressor = try CompressionFactory.create(type: compressionType)
             guard let decompressedData = compressor.decompress(base45DecodedData) else {
                 os_log("Error decompressing data",log: OSLog.default,type: OSLogType.error)
