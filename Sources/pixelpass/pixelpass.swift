@@ -74,7 +74,7 @@ public class PixelPass {
         }
     }
     
-    public func generateQRData(_ input: String,compressionType: CompressionType = .zlib) -> String? {
+    public func generateQRData(_ input: String, compressionType: CompressionType = .zlib) -> String? {
         do {
             var compressedData: Data
             let compressor = try CompressionFactory.create(type: compressionType)
@@ -82,40 +82,38 @@ public class PixelPass {
             guard !input.isEmpty else {
                 return nil
             }
-        
-        if let jsonDataToVerify = input.data(using: .utf8), let jsonData = try? JSONSerialization.jsonObject(with: jsonDataToVerify) {
-            let cborEncodableData = convertToCBOREncodableFormat(input: jsonData)
-            let cborEncodedData = cborEncodableData.encode()
-            
-            guard let compressed = compressor.compress(data: cborEncodedData) else {
-                os_log("Error compressing data", log: OSLog.default, type: OSLogType.error)
-                return nil
-            }
 
-            compressedData = compressed
-            
-        } else {
-            os_log("Data is not a valid JSON",log: OSLog.default,type: OSLogType.error)
-            
-            guard let compressed = compressor.compress(data: input) else {
-                os_log("Error compressing data", log: OSLog.default, type: OSLogType.error)
-                return nil
-            }
+            if let jsonDataToVerify = input.data(using: .utf8), let jsonData = try? JSONSerialization.jsonObject(with: jsonDataToVerify) {
+                let cborEncodableData = convertToCBOREncodableFormat(input: jsonData)
+                let cborEncodedData = cborEncodableData.encode()
 
-            compressedData = compressed
-        }
-            base45EncodedString = compressedData.toBase45()
-            return base45EncodedString
-
-                } catch {
-                    os_log(
-                        "Unsupported compression type",
-                        log: OSLog.default,
-                        type: .error
-                    )
+                guard let compressed = compressor.compress(data: cborEncodedData) else {
+                    os_log("Error compressing data", log: OSLog.default, type: OSLogType.error)
                     return nil
                 }
+
+                compressedData = compressed
+            } else {
+                os_log("Data is not a valid JSON", log: OSLog.default, type: OSLogType.error)
+
+                guard let compressed = compressor.compress(data: input) else {
+                    os_log("Error compressing data", log: OSLog.default, type: OSLogType.error)
+                    return nil
+                }
+
+                compressedData = compressed
             }
+            base45EncodedString = compressedData.toBase45()
+            return base45EncodedString
+        } catch {
+            os_log(
+                "Unsupported compression type",
+                log: OSLog.default,
+                type: .error
+            )
+            return nil
+        }
+    }
     public func generateQRImageData(
         qrText: String,
         ecc: ECC = .L
