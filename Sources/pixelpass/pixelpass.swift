@@ -173,6 +173,7 @@ public class PixelPass {
         return cborEncodableData.encode().toHexString()
     }
     
+    /// Returns "" for invalid Claim 169 input; use `encodeClaim169(jsonData:)` to get the error.
     public func getMappedData(
             jsonData: [String: Any],
             keyMapper: [String: Any] = Constants.claim169KeyMapper,
