@@ -231,6 +231,15 @@ class PixelPassTests: XCTestCase {
         XCTAssertNotNil(qrCodeImage, "QR Code generation should succeed and return a non-nil UIImage.")
     }
 
+    func testGenerateQRCodeUsesTheRequestedCompression() {
+        let inputString = "Test QR Code generation"
+        let brotliQRData = pixelPass.generateQRData(inputString, compressionType: .brotli)!
+
+        let qrCodeImage = pixelPass.generateQRCode(data: inputString, ecc: ECC.M, compressionType: .brotli)
+
+        XCTAssertEqual(qrCodeImage, pixelPass.generateQRImageData(qrText: brotliQRData, ecc: ECC.M))
+    }
+
     func testDecodeErrorHandling() {
         let incorrectBase45String = "This is not a Base45 string"
         XCTAssertNil(pixelPass.decode(data: incorrectBase45String), "Decode should return nil for incorrect Base45 encoded strings.")

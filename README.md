@@ -22,7 +22,7 @@ To include PixelPass in your Swift project:
 
 ## API Reference
 
-### `generateQRCode(data: String, ecc: ECC = .L, header: String = "")`
+### `generateQRCode(data: String, ecc: ECC = .L, header: String = "", compressionType: CompressionType = .zlib)`
 
 Generates a QR code from the provided string. The input is encoded internally,
 an optional header is appended as a suffix, and the resulting QR code is returned
@@ -33,6 +33,7 @@ as PNG data.
 - `data`: The string to encode and generate a QR code from.
 - `ecc`: Error correction level with a default of `.L`.
 - `header`: A string prepended to the encoded data, optional.
+- `compressionType`: Compression algorithm to use. Defaults to `.zlib`. Use `.brotli` to generate a Brotli-compressed QR code.
 
 **Returns:**
 - Data representing the QR code image in PNG format, or `nil` if an error occurs.

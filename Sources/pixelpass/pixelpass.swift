@@ -143,8 +143,8 @@ public class PixelPass {
     }
 
     
-    public func generateQRCode(data: String, ecc: ECC = ECC.L, header: String = "") -> Data? {
-        guard let qrText = generateQRData(data) else {
+    public func generateQRCode(data: String, ecc: ECC = ECC.L, header: String = "", compressionType: CompressionType = .zlib) -> Data? {
+        guard let qrText = generateQRData(data, compressionType: compressionType) else {
                 return nil
             }
 
