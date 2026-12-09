@@ -193,6 +193,33 @@ class PixelPassTests: XCTestCase {
         XCTAssertNil(pixelPass.decode(data: compressed.toBase45()))
     }
 
+    func testDecodeRejectsBrotliStreamMissingItsLastByte() throws {
+        guard #available(iOS 15.0, *) else {
+            throw XCTSkip("Brotli requires iOS 15 or later.")
+        }
+
+        let encoded = try XCTUnwrap(pixelPass.generateQRData("Hello, World!", compressionType: .brotli))
+        let compressed = try encoded.fromBase45()
+
+        let incomplete = Data(compressed.dropLast())
+
+        XCTAssertNil(pixelPass.decode(data: incomplete.toBase45()))
+    }
+
+    func testDecodeRejectsBrotliStreamCutInHalf() throws {
+        guard #available(iOS 15.0, *) else {
+            throw XCTSkip("Brotli requires iOS 15 or later.")
+        }
+
+        let text = String(repeating: "PixelPass Claim 169 ", count: 2_000)
+        let encoded = try XCTUnwrap(pixelPass.generateQRData(text, compressionType: .brotli))
+        let compressed = try encoded.fromBase45()
+
+        let incomplete = Data(compressed.prefix(compressed.count / 2))
+
+        XCTAssertNil(pixelPass.decode(data: incomplete.toBase45()))
+    }
+
     func testEncodeAndDecodeCycleWithBrotliLargePayload() throws {
         guard #available(iOS 15.0, *) else {
             throw XCTSkip("Brotli requires iOS 15 or later.")
