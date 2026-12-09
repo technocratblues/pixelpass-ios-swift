@@ -409,7 +409,7 @@ class PixelPassTests: XCTestCase {
           "Full Name":"John",
           "Gender":"Male",
           "Left Middle Finger":{
-            "Data":"9988",
+            "Data":"mYg=",
             "Data format":"Template",
             "Data sub format":"Fingerprint Template NIST"
           }
@@ -442,7 +442,7 @@ class PixelPassTests: XCTestCase {
         let biometrics = try XCTUnwrap(decodedJson["Left Middle Finger"] as? [[String: Any]])
         let biometric = try XCTUnwrap(biometrics.first)
 
-        XCTAssertEqual(biometric["Data"] as? String, "9988")
+        XCTAssertEqual(biometric["Data"] as? String, "mYg=")
         XCTAssertEqual(biometric["Data format"] as? String, "Template")
         XCTAssertEqual(
             biometric["Data sub format"] as? String,
@@ -653,13 +653,74 @@ class PixelPassTests: XCTestCase {
         XCTAssertEqual(fields[.unsignedInt(19)], .utf8String("جين"))
     }
 
-    func testClaim169_PreservesLegacyPortraitFields() throws {
-        let face = "data:image/jpeg;base64,/9j/2Q=="
-        let legacy = ["Face": face, "Binary Image": "/9j/2Q==", "Binary Image Format": "JPEG"]
+    func testClaim169_KeepsLegacyBinaryImageFieldsAndDecodesADataUrlFaceAsAnImageEntry() throws {
+        let legacy = ["Face": "data:image/jpeg;base64,/9j/2Q==", "Binary Image": "/9j/2Q==", "Binary Image Format": "JPEG"]
         let hex = try pixelPass.encodeClaim169(jsonData: legacy)
+
         let decoded = pixelPass.decodeMappedData(data: hex)
-        let identity = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(decoded.utf8)) as? [String: String])
-        XCTAssertEqual(identity, legacy)
+
+        let identity = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(decoded.utf8)) as? [String: Any])
+        let face = try XCTUnwrap(identity["Face"] as? [[String: String]])
+        XCTAssertEqual(face, [["Data": "/9j/2Q==", "Data format": "Image", "Data sub format": "JPEG"]])
+        XCTAssertEqual(identity["Binary Image"] as? String, "/9j/2Q==")
+        XCTAssertEqual(identity["Binary Image Format"] as? String, "JPEG")
+    }
+
+    func testClaim169_ConvertsADataUrlFaceIntoAnImageEntry() throws {
+        let hex = try pixelPass.encodeClaim169(jsonData: ["Face": "data:image/jpeg;base64,/9j/4AAQ"])
+
+        let decoded = try XCTUnwrap(CBOR.decode(Array(try XCTUnwrap(Data(hexString: hex)))))
+        guard case .map(let fields) = decoded, case .array(let face)? = fields[.unsignedInt(62)] else {
+            return XCTFail("Face must be encoded as an array")
+        }
+        XCTAssertEqual(face, [.map([.unsignedInt(0): .byteString([255, 216, 255, 224, 0, 16]),
+                                    .unsignedInt(1): .unsignedInt(0), .unsignedInt(2): .unsignedInt(1)])])
+    }
+
+    func testClaim169_TakesTheDataUrlFaceSubFormatFromItsImageType() throws {
+        let hex = try pixelPass.encodeClaim169(jsonData: ["Face": "data:image/png;base64,iVBORw0K"])
+
+        let decoded = try XCTUnwrap(CBOR.decode(Array(try XCTUnwrap(Data(hexString: hex)))))
+        guard case .map(let fields) = decoded, case .array(let face)? = fields[.unsignedInt(62)],
+              case .map(let entry)? = face.first else {
+            return XCTFail("Face must be encoded as an array of maps")
+        }
+        XCTAssertEqual(entry[.unsignedInt(2)], .unsignedInt(0))
+    }
+
+    func testClaim169_RejectsADataUrlFaceWithAnImageTypeClaim169DoesNotDefine() {
+        XCTAssertThrowsError(try pixelPass.encodeClaim169(jsonData: ["Face": "data:image/gif;base64,R0lGODlh"])) { error in
+            XCTAssertEqual(error.localizedDescription, "Face[0].Data has an unsupported image type: image/gif")
+        }
+    }
+
+    func testClaim169_RejectsBiometricDataWrittenInHexInsteadOfBase64() {
+        let identity: [String: Any] = ["Face": ["Data": "52494646dc010000", "Data format": "Image", "Data sub format": "WEBP"]]
+
+        XCTAssertThrowsError(try pixelPass.encodeClaim169(jsonData: identity)) { error in
+            XCTAssertEqual(error.localizedDescription, "Face[0].Data looks like hex; send it as Base64")
+        }
+    }
+
+    func testClaim169_RejectsALegacyFaceStringWrittenInHexInsteadOfBase64() {
+        XCTAssertThrowsError(try pixelPass.encodeClaim169(jsonData: ["Face": "52494646dc010000"])) { error in
+            XCTAssertEqual(error.localizedDescription, "Face[0].Data looks like hex; send it as Base64")
+        }
+    }
+
+    func testClaim169_NamesAnUnknownSubFormatLabelInsteadOfAskingForAnInteger() {
+        // WAV is a Sound sub format, not an Image one
+        let identity: [String: Any] = ["Face": ["Data": "UklG", "Data format": "Image", "Data sub format": "WAV"]]
+
+        XCTAssertThrowsError(try pixelPass.encodeClaim169(jsonData: identity)) { error in
+            XCTAssertEqual(error.localizedDescription, "Face[0].Data sub format has an unsupported value: WAV")
+        }
+    }
+
+    func testClaim169_NamesAnUnknownEnumLabelInsteadOfAskingForAnInteger() {
+        XCTAssertThrowsError(try pixelPass.encodeClaim169(jsonData: ["Gender": "Robot"])) { error in
+            XCTAssertEqual(error.localizedDescription, "Gender has an unsupported value: Robot")
+        }
     }
 
     func testClaim169_MultipleBiometrics_RoundTrip() throws {

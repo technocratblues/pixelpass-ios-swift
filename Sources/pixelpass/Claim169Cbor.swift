@@ -33,6 +33,14 @@ enum Claim169Cbor {
     private static let identityFields = indexFields(identityKeys)
     private static let biometricFields = indexFields(biometricKeys)
     private static let dataKey = Constants.claim169KeyMapper[data]!
+    private static let dataUrlImageSubformats = [
+        "image/png": "PNG",
+        "image/jpeg": "JPEG",
+        "image/jp2": "JPEG2000",
+        "image/avif": "AVIF",
+        "image/webp": "WEBP",
+        "image/tiff": "TIFF",
+    ]
 
     static func encode(_ identity: [String: Any]) throws -> [AnyHashable: Any] {
         try mapFields(identity, fields: identityFields) { field, value, path in
@@ -116,8 +124,10 @@ enum Claim169Cbor {
 
     private static func mapBiometrics(_ value: Any, name: String) throws -> Any {
         if name == face, let text = value as? String {
-            // Preserve image URLs already used by deployed Certify templates.
-            if text.hasPrefix("data:image/") { return text }
+            // Certify templates supply faces as data URLs
+            if text.hasPrefix("data:image/") {
+                return [try mapBiometric(try dataUrlBiometric(text, path: "\(name)[0].\(data)"), path: "\(name)[0]")]
+            }
             return [[dataKey: try requireBytes(text, path: "\(name)[0].\(data)")]]
         }
 
@@ -134,6 +144,18 @@ enum Claim169Cbor {
             }
             return try mapBiometric(entry, path: path)
         }
+    }
+
+    private static func dataUrlBiometric(_ dataUrl: String, path: String) throws -> [String: Any] {
+        guard let comma = dataUrl.firstIndex(of: ","),
+              dataUrl[..<comma].hasSuffix(";base64") else {
+            throw InvalidField(message: "\(path) must be a Base64 data URL")
+        }
+        let mimeType = String(dataUrl[dataUrl.index(dataUrl.startIndex, offsetBy: 5)..<comma].dropLast(";base64".count))
+        guard let subformatLabel = dataUrlImageSubformats[mimeType.lowercased()] else {
+            throw InvalidField(message: "\(path) has an unsupported image type: \(mimeType)")
+        }
+        return [data: String(dataUrl[dataUrl.index(after: comma)...]), format: "Image", subformat: subformatLabel]
     }
 
     private static func mapBiometric(_ entry: [String: Any], path: String) throws -> [AnyHashable: Any] {
@@ -198,6 +220,9 @@ enum Claim169Cbor {
            let entry = codes.first(where: { ($0.key as? String)?.lowercased() == label.lowercased() }) {
             return entry.value
         }
+        if let label = value as? String, Int32(label) == nil {
+            throw InvalidField(message: "\(path) has an unsupported value: \(label)")
+        }
         return try requireInteger(value, path: path)
     }
 
@@ -218,6 +243,10 @@ enum Claim169Cbor {
     private static func requireBytes(_ value: Any, path: String) throws -> Data {
         if let bytes = value as? Data { return bytes }
         if let text = value as? String {
+            // Hex digits are valid Base64 too, so hex input would silently decode to different bytes
+            if !text.isEmpty, text.allSatisfy(\.isHexDigit) {
+                throw InvalidField(message: "\(path) looks like hex; send it as Base64")
+            }
             let padding = (4 - text.utf8.count % 4) % 4
             if let bytes = Data(base64Encoded: text + String(repeating: "=", count: padding)) {
                 let canonical = bytes.base64EncodedString()
